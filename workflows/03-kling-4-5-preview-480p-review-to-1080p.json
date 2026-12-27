@@ -1,0 +1,402 @@
+{
+  "name": "ClipRelay 03 - Kling 4.5 Preview 480p Draft Approval to 1080p Master",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c3000003-0003-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [160, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const shot = {\n  shot_id: 'hero_scene_01',\n  model: 'kling-4.5-preview',\n  prompt: 'Crane down to an electric sports coupe parked on a coastal cliff highway at blue hour, ocean waves and wind audio',\n  duration: 8,\n  aspect_ratio: '16:9',\n  first_frame_url: 'https://example.com/keyframes/cliff_start.png',\n  last_frame_url: 'https://example.com/keyframes/cliff_end.png'\n};\n// kling-4.5-preview supports 480p ($0.046/s) and 1080p ($0.159/s) only — no 720p tier.\nif (shot.duration < 4 || shot.duration > 45) {\n  throw new Error(`kling-4.5-preview duration must be 4-45s (got ${shot.duration})`);\n}\nconst draftRate = 0.046;\nconst finalRate = 0.159;\nreturn [{\n  json: {\n    ...shot,\n    draft_resolution: '480p',\n    final_resolution: '1080p',\n    estimated_draft_usd: Number((shot.duration * draftRate).toFixed(4)),\n    estimated_final_usd: Number((shot.duration * finalRate).toFixed(4))\n  }\n}];"
+      },
+      "id": "c3000003-0003-4000-8000-000000000002",
+      "name": "Validate Spec & Quote 480p vs 1080p",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/video/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.CLIPRELAY_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"kling-4.5-preview\",\n  \"prompt\": \"{{ $json.prompt }}\",\n  \"resolution\": \"480p\",\n  \"duration\": {{ $json.duration }},\n  \"aspect_ratio\": \"{{ $json.aspect_ratio }}\",\n  \"mode\": \"frames\",\n  \"first_frame_url\": \"{{ $json.first_frame_url }}\",\n  \"last_frame_url\": \"{{ $json.last_frame_url }}\",\n  \"generate_audio\": true\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c3000003-0003-4000-8000-000000000003",
+      "name": "Submit 480p Draft ($0.046/s)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "amount": 6,
+        "unit": "seconds"
+      },
+      "id": "c3000003-0003-4000-8000-000000000004",
+      "name": "Wait 6s (Draft Poll)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://cliprelayai.com/v1/tasks/{{ $json.task_id || $json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c3000003-0003-4000-8000-000000000005",
+      "name": "Poll 480p Draft Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "draft-done",
+              "leftValue": "={{ $json.status || ($json.data && $json.data.status) }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c3000003-0003-4000-8000-000000000006",
+      "name": "Is 480p Draft Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {
+          "webhookSuffix": "review-draft"
+        }
+      },
+      "id": "c3000003-0003-4000-8000-000000000007",
+      "name": "Wait for Human Review Webhook (?approved=true)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "webhookId": "kling45-draft-approval-gate",
+      "position": [1580, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "human-approved",
+              "leftValue": "={{ String(($json.query && $json.query.approved) || ($json.body && $json.body.approved) || 'false') }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c3000003-0003-4000-8000-000000000008",
+      "name": "Approved by Reviewer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1820, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/video/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.CLIPRELAY_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"kling-4.5-preview\",\n  \"prompt\": \"{{ $('Validate Spec & Quote 480p vs 1080p').item.json.prompt }}\",\n  \"resolution\": \"1080p\",\n  \"duration\": {{ $('Validate Spec & Quote 480p vs 1080p').item.json.duration }},\n  \"aspect_ratio\": \"{{ $('Validate Spec & Quote 480p vs 1080p').item.json.aspect_ratio }}\",\n  \"mode\": \"frames\",\n  \"first_frame_url\": \"{{ $('Validate Spec & Quote 480p vs 1080p').item.json.first_frame_url }}\",\n  \"last_frame_url\": \"{{ $('Validate Spec & Quote 480p vs 1080p').item.json.last_frame_url }}\",\n  \"generate_audio\": true\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c3000003-0003-4000-8000-000000000009",
+      "name": "Submit 1080p Master ($0.159/s)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2080, 140]
+    },
+    {
+      "parameters": {
+        "amount": 8,
+        "unit": "seconds"
+      },
+      "id": "c3000003-0003-4000-8000-000000000010",
+      "name": "Wait 8s (1080p Poll)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2320, 140]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://cliprelayai.com/v1/tasks/{{ $json.task_id || $json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c3000003-0003-4000-8000-000000000011",
+      "name": "Poll 1080p Master Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2540, 140]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "master-done",
+              "leftValue": "={{ $json.status || ($json.data && $json.data.status) }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c3000003-0003-4000-8000-000000000012",
+      "name": "Is 1080p Master Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2760, 140]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Spec & Quote 480p vs 1080p",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Spec & Quote 480p vs 1080p": {
+      "main": [
+        [
+          {
+            "node": "Submit 480p Draft ($0.046/s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit 480p Draft ($0.046/s)": {
+      "main": [
+        [
+          {
+            "node": "Wait 6s (Draft Poll)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 6s (Draft Poll)": {
+      "main": [
+        [
+          {
+            "node": "Poll 480p Draft Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll 480p Draft Task": {
+      "main": [
+        [
+          {
+            "node": "Is 480p Draft Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is 480p Draft Ready?": {
+      "main": [
+        [
+          {
+            "node": "Wait for Human Review Webhook (?approved=true)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 6s (Draft Poll)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Human Review Webhook (?approved=true)": {
+      "main": [
+        [
+          {
+            "node": "Approved by Reviewer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved by Reviewer?": {
+      "main": [
+        [
+          {
+            "node": "Submit 1080p Master ($0.159/s)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Submit 1080p Master ($0.159/s)": {
+      "main": [
+        [
+          {
+            "node": "Wait 8s (1080p Poll)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 8s (1080p Poll)": {
+      "main": [
+        [
+          {
+            "node": "Poll 1080p Master Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll 1080p Master Task": {
+      "main": [
+        [
+          {
+            "node": "Is 1080p Master Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is 1080p Master Ready?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Wait 8s (1080p Poll)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "cliprelayModels": ["kling-4.5-preview"]
+  }
+}

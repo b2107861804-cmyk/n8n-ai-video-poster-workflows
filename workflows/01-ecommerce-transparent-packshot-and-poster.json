@@ -1,0 +1,146 @@
+{
+  "name": "ClipRelay 01 - Ecommerce Transparent Packshot (gpt-image-2.6) to Poster (seedream-5.5)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a1000001-0001-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const sku = {\n  sku_id: 'SKU-CERAMIC-01',\n  product_name: 'Matte Obsidian Pour-Over Coffee Kettle',\n  packshot_resolution: '2k',\n  poster_resolution: '2k',\n  packshot_aspect_ratio: '1:1',\n  poster_aspect_ratio: '3:4',\n  reference_images: ['https://example.com/catalog/kettle-raw.jpg'],\n  headline_copy: 'AUTUMN BREW EDITION'\n};\nconst gptRates = { '1k': 0.016, '2k': 0.019, '4k': 0.024 };\nconst seedreamRates = { '1k': 0.0099, '2k': 0.0198 };\nconst seedreamRefSurcharge = 0.006;\nconst packshotUsd = gptRates[sku.packshot_resolution];\n// Poster passes 1 reference image (the generated packshot URL) -> +$0.006\nconst posterUsd = Number((seedreamRates[sku.poster_resolution] + seedreamRefSurcharge * 1).toFixed(6));\nreturn [{\n  json: {\n    ...sku,\n    estimated_packshot_usd: packshotUsd,\n    estimated_poster_usd: posterUsd,\n    estimated_total_usd: Number((packshotUsd + posterUsd).toFixed(6))\n  }\n}];"
+      },
+      "id": "a1000001-0001-4000-8000-000000000002",
+      "name": "Prepare SKU & Estimate USD",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/images/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.CLIPRELAY_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-image-2.6\",\n  \"prompt\": \"Isolated commercial studio packshot of {{ $json.product_name }}, crisp rim lighting, clean edges, native transparent alpha background\",\n  \"resolution\": \"{{ $json.packshot_resolution }}\",\n  \"aspect_ratio\": \"{{ $json.packshot_aspect_ratio }}\",\n  \"background\": \"transparent\",\n  \"image_urls\": {{ JSON.stringify($json.reference_images) }},\n  \"n\": 1\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000003",
+      "name": "Generate Transparent PNG (gpt-image-2.6)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [710, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/images/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.CLIPRELAY_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"seedream-5.5\",\n  \"prompt\": \"Editorial ecommerce key visual featuring {{ $('Prepare SKU & Estimate USD').item.json.product_name }} on a warm walnut counter with morning steam, clean bold typography '{{ $('Prepare SKU & Estimate USD').item.json.headline_copy }}' at top\",\n  \"resolution\": \"{{ $('Prepare SKU & Estimate USD').item.json.poster_resolution }}\",\n  \"aspect_ratio\": \"{{ $('Prepare SKU & Estimate USD').item.json.poster_aspect_ratio }}\",\n  \"image_urls\": [\"{{ $json.data[0].url }}\"],\n  \"n\": 1\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000004",
+      "name": "Compose Campaign Poster (seedream-5.5)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [990, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Prepare SKU & Estimate USD').first().json;\nconst packshotUrl = $('Generate Transparent PNG (gpt-image-2.6)').first().json.data[0].url;\nconst posterUrl = $input.first().json.data[0].url;\nreturn [{\n  json: {\n    sku_id: meta.sku_id,\n    transparent_packshot_url: packshotUrl,\n    campaign_poster_url: posterUrl,\n    packshot_model: 'gpt-image-2.6',\n    poster_model: 'seedream-5.5',\n    estimated_packshot_usd: meta.estimated_packshot_usd,\n    estimated_poster_usd: meta.estimated_poster_usd,\n    estimated_total_usd: meta.estimated_total_usd\n  }\n}];"
+      },
+      "id": "a1000001-0001-4000-8000-000000000005",
+      "name": "Format Asset Bundle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare SKU & Estimate USD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare SKU & Estimate USD": {
+      "main": [
+        [
+          {
+            "node": "Generate Transparent PNG (gpt-image-2.6)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Transparent PNG (gpt-image-2.6)": {
+      "main": [
+        [
+          {
+            "node": "Compose Campaign Poster (seedream-5.5)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose Campaign Poster (seedream-5.5)": {
+      "main": [
+        [
+          {
+            "node": "Format Asset Bundle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "cliprelayModels": ["gpt-image-2.6", "seedream-5.5"]
+  }
+}
